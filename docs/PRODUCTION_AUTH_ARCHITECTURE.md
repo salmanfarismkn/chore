@@ -321,6 +321,145 @@ in the environment examples; replace them with actual registrations before
 deployment. No production Auth0 tenant or client registrations have been
 verified.
 
+##### A.11.1 tenant checklist and environment contract
+
+The application settings below follow the actual code contract and do not
+assert that a tenant has been configured:
+
+| Auth0 setting | Web client | React Native client |
+| ------------- | ---------- | ------------------- |
+| Application type | Single Page Application (public client; browser UI communicates with the API) | Native |
+| Grant | Authorization Code with PKCE; the authorization request sends `code_challenge_method=S256` | Authorization Code with PKCE; the authorization request sends `code_challenge_method=S256` |
+| Allowed Callback URLs | Exact deployed callback URI(s) passed in `AUTH0_WEB_REDIRECT_URIS`; HTTPS only | Exact app callback URI(s) passed in `AUTH0_NATIVE_REDIRECT_URIS`; use verified HTTPS app/universal links where the app supports them |
+| Client secret | Not used; do not add one to backend or browser configuration | Not used; must not be embedded in the native application |
+| Allowed Logout URLs | Not used: local logout revokes the Pronto+ session and does not redirect to Auth0 | Not used: native logout revokes the Pronto+ session and does not redirect to Auth0 |
+| Allowed Web Origins | Not required by this backend flow (no Auth0 SPA SDK, silent-auth, or `checkSession` call) | Not applicable |
+
+Do not add wildcard callbacks or populate callback values with guessed
+examples. The web client now implements `/auth/callback`; configure its exact
+HTTPS deployment URL in `NEXT_PUBLIC_AUTH_CALLBACK_URL`,
+`AUTH0_WEB_REDIRECT_URIS`, and the SPA's Auth0 Allowed Callback URLs. The
+backend validates callback URI strings against its environment allowlists and
+rejects web callbacks that are not HTTPS. No React Native application exists,
+so its exact callback URL is still not established. Native custom schemes are
+accepted by backend validation, but Auth0 recommends app/universal links where
+available because custom schemes can be claimed by another application.
+
+The exact backend environment variables are:
+
+| Variable | Required value/relationship |
+| -------- | --------------------------- |
+| `AUTH0_ISSUER` | The exact HTTPS tenant issuer with trailing slash, e.g. the format `https://<tenant-domain>/`; it must match the ID-token `iss` exactly. |
+| `AUTH0_WEB_CLIENT_ID` | Client ID for the SPA registration. |
+| `AUTH0_NATIVE_CLIENT_ID` | Client ID for the Native registration; distinct from the web ID. |
+| `AUTH0_CLIENT_IDS` | Comma-separated pair containing exactly those two IDs. |
+| `AUTH0_WEB_REDIRECT_URIS` | Comma-separated exact HTTPS callback URI(s), each registered for the SPA. |
+| `AUTH0_NATIVE_REDIRECT_URIS` | Comma-separated exact HTTPS app-link or registered native-scheme callback URI(s), each registered for the Native app. |
+| `CORS_ORIGIN` | Exact comma-separated browser origins permitted to initiate the web transaction and call the API with credentials; this is backend CORS, not Auth0 Allowed Web Origins. |
+| `TRUST_PROXY` | Exact trusted ingress/proxy setting needed for the backend to recognize the production HTTPS request. |
+
+`AUTH0_CLIENT_SECRET`, Auth0 API audience, provider access/refresh tokens, and
+offline access are not part of this flow. The backend requests only `openid`,
+keeps the PKCE verifier/nonce in the Redis transaction, and receives the
+authorization code at the client callback before the client POSTs it with
+`state` to `/v1/auth/oidc/callback`. Browser clients must preserve the
+state-specific HttpOnly context cookie on the credentialed callback request.
+Native clients must keep the transaction binding and returned local session
+credential in platform secure storage (iOS Keychain / Android Keystore), not
+logs, ordinary preferences, or a URL.
+
+The web workspace also requires these public, non-secret build/runtime
+configuration values:
+
+| Variable | Contract |
+| -------- | -------- |
+| `NEXT_PUBLIC_BACKEND_ORIGIN` | HTTPS backend origin only; the browser client constructs API requests only under this origin. |
+| `NEXT_PUBLIC_AUTH_CALLBACK_URL` | Exact HTTPS callback URL ending in `/auth/callback`; must equal one entry in backend `AUTH0_WEB_REDIRECT_URIS` and Auth0's SPA callback allowlist. |
+| `NEXT_PUBLIC_AUTH0_ISSUER` | Exact HTTPS issuer with trailing slash; must equal backend `AUTH0_ISSUER`. |
+
+Do not put client secrets, provider tokens, or application credentials in the
+web environment. The backend origin must be permitted for credentialed requests
+by exact backend `CORS_ORIGIN`. Deploy the browser and API on the same site, or
+use a same-site reverse proxy; the web session cookie is Secure and browser
+third-party-cookie restrictions can block cross-site API cookies. A local
+plain-HTTP Next.js server is useful for UI work but cannot complete this web
+flow: the registered callback and backend origin must be HTTPS.
+
+The web callback's successful response contains the local session cookie,
+CSRF token, and expiry; it does not contain Auth0 tokens. The cookie is
+`Secure`, `HttpOnly`, `SameSite=None`, scoped to `/v1`, and expires with the
+local session. The native response contains a Pronto+ session token (not an
+Auth0 token) and expiry. `POST /v1/auth/logout` revokes the local session; web
+logout requires the exact trusted `Origin` and CSRF token and clears the
+session cookie. Neither client currently redirects to Auth0 for provider SSO
+logout.
+
+The A.11.1 review corrected the web logout route so an untrusted/missing web
+origin or a failed CSRF-bound session revocation no longer returns a successful
+logout response or clears the browser cookie. This behavior is covered by
+route-level tests; PostgreSQL-backed revocation remains unverified without an
+isolated database in this environment.
+
+Auth0's current application-type and PKCE guidance was checked against its
+[application creation](https://auth0.com/docs/get-started/auth0-overview/create-applications),
+[application settings](https://auth0.com/docs/get-started/applications/application-settings),
+and [Authorization Code with PKCE](https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce)
+documentation. Tenant-specific dashboard values still require the actual
+tenant and real client callback URLs; no values are inferred here.
+
+##### A.11.2 web client contract
+
+The existing Next.js App Router now provides:
+
+- `/`: sign-in initiation through `POST /v1/auth/oidc/transactions`, using the
+  configured exact callback URL and redirecting only to the backend-provided
+  Auth0 authorization URL.
+- `/auth/callback`: removes callback query parameters from browser history,
+  then posts `state` and the authorization code to the backend with cookies.
+  Provider error details are not rendered or logged.
+- `/app`: obtains authoritative local session state through
+  `GET /v1/auth/sessions/csrf`; it does not infer authentication from UI state.
+- Logout: sends the in-memory CSRF token to `POST /v1/auth/logout`; it shows
+  success only after successful server-side revocation. Failure triggers a
+  fresh authoritative session check.
+
+The callback response's CSRF value is discarded by the callback page; `/app`
+obtains a fresh token and retains it only in component memory. No provider
+tokens or raw application session credentials are stored in browser storage.
+The browser does not submit a client ID, user ID, role, or account state. The
+backend remains authoritative for the client ID, callback allowlist, identity
+mapping, account activation, and session creation.
+The callback page removes code/state/error query parameters from browser
+history before posting the callback and emits no analytics or application log
+entry for them. The ingress/access-log policy must also omit query strings on
+`/auth/callback`, since the hosting layer receives the original URL first.
+
+Frontend tests mock network responses and cover the login/callback/session/
+logout UI and request contracts. They are unit tests, not live Auth0 evidence.
+Live web sign-in, real cookie transport, Auth0 exchange/JWKS behavior, and
+identity mapping remain **NOT VERIFIED** pending a configured non-production
+tenant and pre-existing test identities.
+
+##### A.11.1 verification status (2026-12-01)
+
+Real Auth0 integration was **NOT VERIFIED**. At inspection time, the local
+`backend/.env` had none of the six `AUTH0_*` settings, and those variables were
+also absent from the process environment. Their values were not printed.
+No test tenant, client IDs, prepared test identities, or secrets were supplied.
+The web workspace contains only its existing home/layout pages and no
+authentication callback UI at the time of this A.11.1 inspection; the A.11.2
+client is documented above. The repository contains no React Native project
+or available device. Docker was unavailable, so no disposable PostgreSQL/Redis
+environment could be brought up for a real session creation/revocation run.
+
+Existing focused tests use local generated signing keys, a local JWKS server,
+injected token-exchange responses, and mock transactions. They verify code
+behavior but are not evidence of Auth0 tenant, Universal Login, live code
+exchange, real tenant JWKS, browser-cookie transport, or device authentication.
+Do not represent those tests as real-provider verification. The local
+security-test results and exact limitations are recorded in
+[FINAL_RELEASE_READINESS.md](FINAL_RELEASE_READINESS.md).
+
 #### A.4 Auth0 ID-token verification (implemented)
 
 - The verifier accepts only `RS256`, exact configured HTTPS issuer,
@@ -1098,8 +1237,8 @@ load/resource capacity remain NOT VERIFIED.
 6. **Session policy:** the implemented default is a one-hour session, with
    configurable 5-minute to 24-hour bounds and no refresh flow. Approve any
    future refresh lifetime, per-device limit, and audit policy separately.
-7. **Mobile scope:** React Native mobile and web clients are approved.
-   Provider-specific mobile PKCE and web login/callback flows remain future
+7. **Mobile scope:** React Native mobile and web clients are approved. The web
+   PKCE client is implemented; the React Native client remains future
    implementation work.
 8. **Existing accounts:** A.3 leaves existing users unmapped. Any future
    linking/recovery process must prove account control and must not infer

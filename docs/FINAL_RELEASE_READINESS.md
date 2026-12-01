@@ -936,3 +936,118 @@ tenant and ingress, Redis persistence/failover and data-loss behavior,
 PostgreSQL backup/restore and failover, Node 22 production runtime, process
 termination during transitions, pool exhaustion, and realistic load/resource
 behavior remain NOT VERIFIED.
+
+## Milestone A.11.1 — Real Auth0 tenant integration verification
+
+### Configuration findings
+
+The existing implementation uses two distinct public clients: a browser SPA
+and a React Native Native application. Both use Authorization Code with PKCE
+S256. The backend holds the verifier and nonce in a 10-minute Redis transaction
+and exchanges the callback code using the selected public client ID and exact
+allowlisted redirect URI. It requests `openid` only and has no Auth0 API
+audience, client-secret, refresh-token, or provider-logout configuration.
+
+Required deployment values are `AUTH0_ISSUER`, `AUTH0_CLIENT_IDS`,
+`AUTH0_WEB_CLIENT_ID`, `AUTH0_NATIVE_CLIENT_ID`,
+`AUTH0_WEB_REDIRECT_URIS`, and `AUTH0_NATIVE_REDIRECT_URIS`. `CORS_ORIGIN`
+must contain the exact browser origin, and `TRUST_PROXY` must reflect the
+trusted TLS ingress. Exact application setting requirements and the callback,
+logout, and web-origin distinctions are in
+[PRODUCTION_AUTH_ARCHITECTURE.md](PRODUCTION_AUTH_ARCHITECTURE.md).
+
+No values were invented. The current web app has no login/callback UI, and the
+repository has no React Native project; therefore, exact production callback
+URIs and app logout landing routes have not been established. Current backend
+logout is local Pronto+ session revocation, not Auth0 SSO logout, so Auth0
+Allowed Logout URLs are unused. The current backend flow also does not use
+Auth0 Allowed Web Origins or silent authentication; browser origins are
+restricted by backend `CORS_ORIGIN`.
+
+### Evidence and status
+
+Real Auth0 web and native authentication were **NOT VERIFIED**. At inspection,
+neither process environment nor local `backend/.env` contained any `AUTH0_*`
+settings. No Auth0 tenant, web/native client IDs, approved test identities, or
+credentials were supplied. Secret values were not printed. Docker was
+unavailable, so no disposable PostgreSQL/Redis setup was available for an
+end-to-end application-session test.
+
+| Check | Result | Evidence / limitation |
+| ----- | ------ | --------------------- |
+| Auth0 web/native application configuration | NOT VERIFIED | No tenant or registrations supplied. Required app types are SPA and Native; public clients, Authorization Code + PKCE S256. |
+| Real web Universal Login, callback, token exchange, exact identity mapping | NOT VERIFIED | No tenant values or browser callback page in `apps/web`. |
+| Real web session cookie and logout/revocation | NOT VERIFIED | No real DB/Redis or provider integration. Source sets Secure, HttpOnly, SameSite=None, Path `/v1`, session expiry; local route tests cover cookie and origin/CSRF behavior. |
+| Real native login, redirect, token exchange, session, logout | NOT VERIFIED | No React Native project/device or real Auth0 Native application. |
+| Local Auth0 flow, route, verifier, session and environment checks | PASS | 68 tests passed; generated keys/local JWKS and injected exchange fixtures only, not Auth0. Three tests skipped (two DB-backed verifier cases excluded; Redis integration skipped). |
+| Incorrect issuer/client, invalid signature, expiry, nonce, redirect, replay, unknown mapping, inactive account, provider/JWKS failure | PASS in local test doubles | Negative tests assert fail-closed behavior; they do not prove the live tenant's responses or network behavior. |
+| Local web logout contract | PASS in route/service tests | Valid trusted origin/CSRF reaches session revocation before cookie clearing; missing/failed CSRF and untrusted origin cannot return successful logout or clear the cookie. Not a real PostgreSQL revocation test. |
+| Secret exclusion | PASS | Root `.gitignore` excludes `.env`, `.env.local`, `.env.production`, and `.env.test`; local Auth0 values were absent and none were added. |
+
+The focused command used test-only unreachable local DB/Redis URLs to ensure
+the selected unit tests could not accidentally connect to a service:
+
+```powershell
+$env:SKIP_TEST_DB_SETUP='1'
+$env:DATABASE_URL='postgres://a101-test:a101-test@127.0.0.1:1/a101-test'
+$env:REDIS_URL='redis://127.0.0.1:1'
+Remove-Item Env:OIDC_TEST_REDIS_URL -ErrorAction SilentlyContinue
+pnpm exec vitest run src/modules/auth/auth.routes.test.ts src/modules/auth/auth0-authorization-code-flow.test.ts src/modules/auth/auth0-id-token-verifier.test.ts src/modules/auth/auth0-login-transaction.test.ts src/config/env.test.ts src/modules/sessions/session.service.test.ts --reporter=dot --testNamePattern='^(?!.*(resolves verified identities through the local mapping|returns not-linked for a verified unknown identity)).*$'
+```
+
+Result: **PASS**, 5 test files / 68 tests; 1 Redis integration file and 3
+tests skipped. The excluded identity-resolution cases require PostgreSQL and
+were not run. No live Auth0 callback or credentials were used.
+
+**A.11.1 status: BLOCKED / NOT VERIFIED for real tenant integration.** To
+complete live verification, provide a non-production Auth0 tenant with the two
+registered public clients and exact deployed client callback URIs, configure
+the six values in a local secret manager, prepare only pre-existing active and
+inactive mapped test identities, and provide isolated PostgreSQL/Redis plus
+the browser callback client. Native verification additionally requires the
+React Native app and a test device/simulator. Do not use production identities
+or data. The overall production recommendation remains **NO-GO**.
+
+## Milestone A.11.2 — Web authentication client
+
+The existing Next.js App Router now has a sign-in screen (`/`), callback
+handler (`/auth/callback`), and session-checked landing page (`/app`). The
+client calls the configured HTTPS backend origin, uses the backend's exact
+configured callback URL, retains the CSRF token only in memory, and never
+stores provider tokens or raw application session credentials in browser
+storage. The backend remains responsible for authorization-code exchange,
+identity mapping, account state, session creation, and revocation.
+
+### Verification
+
+| Check | Result | Evidence |
+| ----- | ------ | -------- |
+| Web authentication UI/API tests | PASS | `pnpm --filter web test`: 2 files, 19 tests passed. Mocked backend only. |
+| Web lint | PASS | `pnpm --filter web lint`. |
+| Web type-check | PASS | `pnpm --filter web check-types`. |
+| Web production build | PASS | `pnpm --filter web build`; `/`, `/app`, and `/auth/callback` generated. |
+| Workspace production build | PASS | `pnpm build`; backend, web, and docs build tasks succeeded. Turbo reported its existing missing output declaration for `backend#build`. |
+| Workspace type-check | PASS | `pnpm check-types`; web, docs, and UI type-check tasks succeeded. |
+| Backend authentication regressions | PASS | 5 files, 68 tests passed; 3 skipped (PostgreSQL identity-resolution cases and Redis integration). Used only port-1 dummy DB/Redis URLs with `SKIP_TEST_DB_SETUP=1`; no shared services. |
+| Browser UI smoke check | PASS | Integrated browser at `http://localhost:3100` rendered the sign-in page and showed only a generic failure when the required Auth0/API configuration was intentionally unset. No provider request or credentials were used. |
+| Real Auth0 web login, browser cookie transport, session creation/revocation | NOT VERIFIED | No Auth0 tenant, registered client, exact deployed callback, or prepared test identity was available. |
+| Native authentication | NOT VERIFIED | A.11.2 is web-only; no React Native client/device is available. |
+
+Backend regression command:
+
+```powershell
+$env:SKIP_TEST_DB_SETUP='1'
+$env:DATABASE_URL='postgres://a101-test:a101-test@127.0.0.1:1/a101-test'
+$env:REDIS_URL='redis://127.0.0.1:1'
+Remove-Item Env:OIDC_TEST_REDIS_URL -ErrorAction SilentlyContinue
+pnpm --filter backend exec vitest run src/modules/auth/auth.routes.test.ts src/modules/auth/auth0-authorization-code-flow.test.ts src/modules/auth/auth0-id-token-verifier.test.ts src/modules/auth/auth0-login-transaction.test.ts src/config/env.test.ts src/modules/sessions/session.service.test.ts --reporter=dot --testNamePattern='^(?!.*(resolves verified identities through the local mapping|returns not-linked for a verified unknown identity)).*$'
+```
+
+The frontend tests verify mocked initiation, callback success/failure, expired
+and unavailable sessions, CSRF failure, logout failure, and browser-storage
+non-persistence. They do not prove live Auth0 behavior. Configure the ingress
+to omit query strings on `/auth/callback`; application code strips callback
+parameters from browser history immediately and does not log or send them to
+analytics, but the hosting layer receives the original URL first. Production
+readiness remains **NO-GO** pending real tenant/session verification and the
+other outstanding release blockers.

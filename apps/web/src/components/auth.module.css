@@ -1,0 +1,96 @@
+.page {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 18% 0%, #e8f5f2 0, transparent 38%),
+    #f7faf9;
+}
+
+.card {
+  display: grid;
+  width: min(100%, 440px);
+  gap: 20px;
+  padding: 40px;
+  border: 1px solid #dfe9e6;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 20px 60px rgb(22 57 49 / 8%);
+}
+
+.eyebrow {
+  color: #167864;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.card h1 {
+  color: #182b27;
+  font-size: clamp(1.7rem, 5vw, 2.2rem);
+  line-height: 1.15;
+}
+
+.card p {
+  color: #52635f;
+  line-height: 1.6;
+}
+
+.primaryButton,
+.secondaryButton {
+  min-height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.primaryButton {
+  color: #fff;
+  background: #167864;
+}
+
+.secondaryButton {
+  color: #174f44;
+  background: #e8f5f2;
+}
+
+.primaryButton:hover:not(:disabled),
+.secondaryButton:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible,
+.link:focus-visible {
+  outline: 3px solid #e39b2f;
+  outline-offset: 3px;
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.link {
+  width: fit-content;
+  color: #126b59;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.error {
+  color: #a43131 !important;
+}
+
+@media (max-width: 480px) {
+  .card {
+    padding: 28px;
+  }
+}

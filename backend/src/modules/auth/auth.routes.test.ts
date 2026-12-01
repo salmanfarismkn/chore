@@ -6,7 +6,7 @@ import {
   Auth0LoginFlowError,
   type Auth0AuthorizationCodeFlow,
 } from "./auth0-authorization-code-flow";
-import { registerAuthRoutes } from "./auth.routes";
+import { registerAuthRoutes, type AuthRoutesOptions } from "./auth.routes";
 import type { RateLimitCounter } from "../../config/rate-limit";
 
 const authorizationUrl =
@@ -31,6 +31,7 @@ describe("Auth0 authorization-code HTTP boundary", () => {
   const buildTestApp = async (
     flow: Pick<Auth0AuthorizationCodeFlow, "start" | "complete">,
     logs: string[],
+    sessions?: AuthRoutesOptions["sessions"],
   ) => {
     app = Fastify({
       logger: {
@@ -43,6 +44,7 @@ describe("Auth0 authorization-code HTTP boundary", () => {
     await app.register(registerAuthRoutes, {
       prefix: "/v1/auth",
       flow,
+      sessions,
       rateLimitCounter: testRateLimitCounter,
     });
     await app.ready();
@@ -252,5 +254,98 @@ describe("Auth0 authorization-code HTTP boundary", () => {
     expect(response.statusCode).toBe(401);
     expect(response.json()).toEqual({ error: "authentication_failed" });
     expect(flow.complete).not.toHaveBeenCalled();
+  });
+
+  it("revokes a web session before clearing its cookie", async () => {
+    const sessions: NonNullable<AuthRoutesOptions["sessions"]> = {
+      create: vi.fn(),
+      revokeCredential: vi.fn(async () => true),
+      revokeAllForUser: vi.fn(async () => {}),
+      renewCsrfToken: vi.fn(async () => "renewed-csrf-token"),
+    };
+    const server = await buildTestApp(
+      { start: vi.fn(), complete: vi.fn() },
+      [],
+      sessions,
+    );
+
+    const response = await server.inject({
+      method: "POST",
+      url: "/v1/auth/logout",
+      headers: {
+        origin: "http://localhost:5173",
+        cookie: "__Secure-pronto_session=local-session-credential",
+        "x-csrf-token": "valid-csrf-token",
+      },
+    });
+
+    expect(sessions.revokeCredential).toHaveBeenCalledWith(
+      "local-session-credential",
+      "web",
+      "valid-csrf-token",
+    );
+    expect(response.statusCode).toBe(204);
+    expect(joinedCookies(response.headers["set-cookie"])).toContain(
+      "__Secure-pronto_session=",
+    );
+    expect(joinedCookies(response.headers["set-cookie"])).toContain(
+      "Max-Age=0",
+    );
+  });
+
+  it("does not report logout success or clear a web cookie when revocation fails", async () => {
+    const sessions: NonNullable<AuthRoutesOptions["sessions"]> = {
+      create: vi.fn(),
+      revokeCredential: vi.fn(async () => false),
+      revokeAllForUser: vi.fn(async () => {}),
+      renewCsrfToken: vi.fn(async () => "renewed-csrf-token"),
+    };
+    const server = await buildTestApp(
+      { start: vi.fn(), complete: vi.fn() },
+      [],
+      sessions,
+    );
+
+    const response = await server.inject({
+      method: "POST",
+      url: "/v1/auth/logout",
+      headers: {
+        origin: "http://localhost:5173",
+        cookie: "__Secure-pronto_session=local-session-credential",
+      },
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: "authentication_failed" });
+    expect(response.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("rejects web logout from an untrusted origin before session revocation", async () => {
+    const sessions: NonNullable<AuthRoutesOptions["sessions"]> = {
+      create: vi.fn(),
+      revokeCredential: vi.fn(async () => true),
+      revokeAllForUser: vi.fn(async () => {}),
+      renewCsrfToken: vi.fn(async () => "renewed-csrf-token"),
+    };
+    const server = await buildTestApp(
+      { start: vi.fn(), complete: vi.fn() },
+      [],
+      sessions,
+    );
+
+    const response = await server.inject({
+      method: "POST",
+      url: "/v1/auth/logout",
+      headers: {
+        origin: "https://untrusted.example",
+        cookie: "__Secure-pronto_session=local-session-credential",
+        "x-csrf-token": "valid-csrf-token",
+      },
+    });
+
+    expect(sessions.revokeCredential).not.toHaveBeenCalled();
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: "origin_not_allowed" });
+    expect(response.headers["set-cookie"]).toBeUndefined();
   });
 });

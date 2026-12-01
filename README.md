@@ -166,6 +166,92 @@ secret management; use an external secret manager and private network policy
 for deployment. The backend entrypoint still runs Drizzle migrations before
 starting the server. Do not use `drizzle-kit push` for production migrations.
 
+### Auth0 application setup
+
+The backend expects two distinct **public** Auth0 clients: a **Single Page
+Application** for browser use and a **Native** application for React Native.
+Enable Authorization Code with PKCE (`S256`) for both. Do not configure or ship
+a client secret, enable implicit/password grants, or request an API audience or
+offline access for this login flow.
+
+Register only the exact callback URIs actually implemented by each client.
+Those values must be identical to `AUTH0_WEB_REDIRECT_URIS` and
+`AUTH0_NATIVE_REDIRECT_URIS`; production web callbacks must be HTTPS, and
+wildcards are rejected. The web client callback path is `/auth/callback`; its
+full deployment URL must be configured explicitly as
+`NEXT_PUBLIC_AUTH_CALLBACK_URL` and added exactly to both the Auth0 SPA callback
+allowlist and backend `AUTH0_WEB_REDIRECT_URIS`. No React Native project is
+present, so do not register a guessed native callback URL.
+
+The current backend logout is local application-session logout
+(`POST /v1/auth/logout`); it revokes the PostgreSQL session and clears the web
+cookie when called with the trusted web origin and CSRF token. It does not call
+Auth0's logout endpoint, so Auth0 **Allowed Logout URLs** are not used by this
+implementation. Likewise, the backend does not use Auth0.js, silent
+authentication, or `checkSession`; Auth0 **Allowed Web Origins** are not
+required by this flow. The browser origin must instead be an exact member of
+backend `CORS_ORIGIN`.
+
+The required Auth0 settings, tenant-specific URI checklist, local-versus-real
+verification status, and limitations are documented in
+[PRODUCTION_AUTH_ARCHITECTURE.md](docs/PRODUCTION_AUTH_ARCHITECTURE.md).
+Real tenant credentials and pre-existing test identities must be provisioned
+through the local secret manager before attempting end-to-end verification;
+never put them in Git or a test report.
+
+### Web development and authentication
+
+The Next.js client runs on port `3100` so it does not conflict with the backend's
+default port `3000`:
+
+```powershell
+Copy-Item apps/web/.env.example apps/web/.env.local
+# Set the three public values from the actual deployment/Auth0 configuration.
+pnpm --filter web dev
+pnpm --filter web test
+```
+
+Configure these values in `apps/web/.env.local`:
+
+| Variable | Required value |
+| -------- | -------------- |
+| `NEXT_PUBLIC_BACKEND_ORIGIN` | Exact HTTPS backend origin only, without a path. Browser API calls are restricted to this origin. |
+| `NEXT_PUBLIC_AUTH_CALLBACK_URL` | Exact HTTPS URL ending in `/auth/callback`; identical to `AUTH0_WEB_REDIRECT_URIS` and an Auth0 Allowed Callback URL. |
+| `NEXT_PUBLIC_AUTH0_ISSUER` | Exact HTTPS Auth0 issuer including its trailing slash; must match backend `AUTH0_ISSUER`. |
+
+These are public configuration values, not credentials. The frontend has no
+client secret. Do not put Auth0 secrets or session credentials in this file.
+The backend must separately allow the exact frontend origin in `CORS_ORIGIN`.
+Use an HTTPS frontend and a same-site backend origin (or an equivalent
+same-site reverse-proxy deployment) so the Secure HttpOnly session cookie is
+not treated as a blocked third-party cookie. The default local Next.js HTTP
+server is suitable for UI development, but real OIDC callback verification
+requires the configured HTTPS callback and HTTPS API endpoints.
+
+The root page starts the backend's existing web OIDC transaction and redirects
+to its Auth0 authorization URL. Auth0 returns to `/auth/callback`, where the
+client removes the callback query from browser history and posts only `state`
+and the authorization code (or a generic provider-error marker) to the
+backend. The backend performs code exchange and ID-token validation. The
+`/app` landing page checks `GET /v1/auth/sessions/csrf` before showing an
+authenticated state; this also rejects expired, revoked, or inactive sessions.
+The CSRF token is kept in component memory and sent with
+`POST /v1/auth/logout`. Logout success is shown only after the backend returns
+successfully from local session revocation. Auth0 provider tokens and raw
+application session credentials are not stored in browser storage or returned
+to frontend code.
+
+The callback page removes code/state/error query parameters from browser
+history before sending the callback to the backend and does not send them to
+analytics or application logs. Configure the web ingress/access-log policy to
+omit query strings for `/auth/callback`; the hosting layer receives the initial
+callback URL before the browser can clean its history.
+
+Frontend tests use mocked backend responses. They do not prove live Auth0
+tenant configuration, token exchange, browser cookie transport, or real
+identity mapping; those remain unverified until a non-production tenant and
+prepared test identities are supplied.
+
 ## API and Authentication
 
 With the default port, Swagger UI is at `http://localhost:3000/docs`. OpenAPI server metadata points to `http://localhost:3000`.
