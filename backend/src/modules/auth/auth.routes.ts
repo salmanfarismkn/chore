@@ -272,8 +272,16 @@ export async function registerAuthRoutes(
 
       try {
         if (cookieCredential && authorization === undefined) {
-          if (isTrustedOrigin(request.headers.origin)) {
-            await sessions.revokeCredential(cookieCredential, "web", csrfToken);
+          if (!isTrustedOrigin(request.headers.origin)) {
+            return reply.status(403).send({ error: "origin_not_allowed" });
+          }
+          const revoked = await sessions.revokeCredential(
+            cookieCredential,
+            "web",
+            csrfToken,
+          );
+          if (!revoked) {
+            return reply.status(401).send({ error: "authentication_failed" });
           }
         } else if (
           !cookieCredential &&
@@ -314,8 +322,7 @@ export async function registerAuthRoutes(
         app.authenticate,
         createDistributedRateLimitPreHandler(
           RATE_LIMIT_POLICIES.sessionRevoke,
-          (request) =>
-            userRateLimitIdentity(request.user?.userId),
+          (request) => userRateLimitIdentity(request.user?.userId),
           options.rateLimitCounter,
         ),
       ],
@@ -339,8 +346,7 @@ export async function registerAuthRoutes(
         app.authenticate,
         createDistributedRateLimitPreHandler(
           RATE_LIMIT_POLICIES.sessionCsrf,
-          (request) =>
-            userRateLimitIdentity(request.user?.userId),
+          (request) => userRateLimitIdentity(request.user?.userId),
           options.rateLimitCounter,
         ),
       ],
