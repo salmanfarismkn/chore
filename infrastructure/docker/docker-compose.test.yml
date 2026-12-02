@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: ${CHORE_TEST_POSTGRES_CONTAINER:?Set up backend/.env.test first}
+    environment:
+      POSTGRES_DB: chore_test
+      POSTGRES_USER: chore_test
+      POSTGRES_PASSWORD: ${CHORE_TEST_POSTGRES_PASSWORD:?Set up backend/.env.test first}
+    ports:
+      - "127.0.0.1:${CHORE_TEST_POSTGRES_PORT:?Set up backend/.env.test first}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - validation
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chore_test -d chore_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  redis:
+    image: redis:7
+    container_name: ${CHORE_TEST_REDIS_CONTAINER:?Set up backend/.env.test first}
+    environment:
+      REDIS_PASSWORD: ${CHORE_TEST_REDIS_PASSWORD:?Set up backend/.env.test first}
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--requirepass",
+        "${CHORE_TEST_REDIS_PASSWORD:?Set up backend/.env.test first}",
+      ]
+    ports:
+      - "127.0.0.1:${CHORE_TEST_REDIS_PORT:?Set up backend/.env.test first}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - validation
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'redis-cli --no-auth-warning -a "$$REDIS_PASSWORD" ping | grep -q PONG',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+
+networks:
+  validation:
+    name: ${CHORE_TEST_DOCKER_NETWORK:?Set up backend/.env.test first}
+
+volumes:
+  postgres_data:
+    name: ${CHORE_TEST_POSTGRES_VOLUME:?Set up backend/.env.test first}
+  redis_data:
+    name: ${CHORE_TEST_REDIS_VOLUME:?Set up backend/.env.test first}

@@ -252,6 +252,25 @@ tenant configuration, token exchange, browser cookie transport, or real
 identity mapping; those remain unverified until a non-production tenant and
 prepared test identities are supplied.
 
+### A.11.3 real Auth0 verification status
+
+**BLOCKED / NOT VERIFIED.** No Auth0 login was initiated because the required
+tenant and web-client settings are absent. `backend/.env` has no values for
+`AUTH0_ISSUER`, `AUTH0_CLIENT_IDS`, `AUTH0_WEB_CLIENT_ID`,
+`AUTH0_NATIVE_CLIENT_ID`, `AUTH0_WEB_REDIRECT_URIS`, or
+`AUTH0_NATIVE_REDIRECT_URIS`. `apps/web/.env.local` is absent; the required
+`NEXT_PUBLIC_BACKEND_ORIGIN`, `NEXT_PUBLIC_AUTH_CALLBACK_URL`, and
+`NEXT_PUBLIC_AUTH0_ISSUER` are unset. `TRUST_PROXY` is also absent from
+`backend/.env`; `CORS_ORIGIN` is set, but its value was not displayed or
+verified against a deployment origin.
+
+The implemented callback path is `/auth/callback`; its full HTTPS URL cannot
+be stated until the actual web origin is supplied. No Auth0 SPA registration
+or dedicated mapped active/unlinked test identities were provided. Do not
+register a guessed callback or use production customer credentials. The backend
+uses local session logout; Auth0 Allowed Logout URLs are not required. The
+browser origin must match backend `CORS_ORIGIN`.
+
 ## API and Authentication
 
 With the default port, Swagger UI is at `http://localhost:3000/docs`. OpenAPI server metadata points to `http://localhost:3000`.
@@ -314,16 +333,40 @@ Redis acceptance verifies offer identity, generation, pending status, and expiry
 
 ## Tests and Load
 
-Run from `backend`:
+Provision the isolated local integration services from the repository root:
 
 ```powershell
-pnpm build
-pnpm exec vitest run
-pnpm exec vitest run src/modules/allocation/allocation-concurrency.test.ts
-pnpm exec vitest run src/modules/bookings/bookings.integration.test.ts src/modules/allocation/allocation.integration.test.ts
+.\backend\scripts\start-isolated-test-services.ps1
+pnpm --filter backend db:migrate:test
+pnpm --filter backend db:check:test
+pnpm --filter backend test
 ```
 
-The Vitest setup connects to PostgreSQL for every test file and Redis for allocation concurrency/integration paths. If fewer than five expected tables exist, it runs `drizzle-kit push --force`; use an isolated disposable test database, not a shared or valuable database. Explicit environment URLs override `.env.test`.
+The script creates a unique Compose project with fresh, explicitly named
+PostgreSQL and Redis volumes, localhost-only ports, and a project-scoped Docker
+bridge network. Generated test credentials are kept in ignored `backend/.env.test`;
+`backend/.test-environment.manifest.json` records resource IDs and endpoints
+without credentials. Reuse an existing generated setup with
+`.\backend\scripts\start-isolated-test-services.ps1 -UseExistingConfiguration`;
+create a separate fresh project with `-StartFreshProject`. Keep the active
+services available while running tests.
+
+The test runner requires that local configuration, verifies the exact
+containers, network, volumes, loopback bindings, database identity, and
+complete migration history before running. It never falls back to `backend/.env`
+or localhost defaults, and it does not run schema push. `db:migrate:test` uses
+the forward-only migration chain with an isolated-only Drizzle config.
+
+The A.10.1 two-replica delivery and dependency-partition regression is opt-in:
+
+```powershell
+$env:A101_MULTI_PROCESS_TEST = "1"
+pnpm --filter backend exec vitest run src/realtime/socket.multi-instance.integration.test.ts
+Remove-Item Env:\A101_MULTI_PROCESS_TEST
+```
+
+The A.9 Redis rate-limit integration test is enabled by the isolated test
+environment. Do not point these commands at development or production services.
 
 The k6 scenario is fixed at 10 VUs for 30 seconds. Seed valid test-mode customer/service IDs first:
 

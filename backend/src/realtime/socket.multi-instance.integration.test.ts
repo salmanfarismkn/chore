@@ -20,11 +20,11 @@ import { AllocationAcceptanceService } from "../modules/allocation/allocation-ac
 
 const enabled = process.env.A101_MULTI_PROCESS_TEST === "1";
 const backendDirectory = process.cwd();
-const validationNetwork = "pronto-a101-validation-net";
-const postgresContainer = "pronto-a101-validation-postgres";
-const redisContainer = "pronto-a101-validation-redis";
-const postgresVolume = "pronto-a101-validation-pgdata";
-const redisVolume = "pronto-a101-validation-redisdata";
+const validationNetwork = process.env.TEST_DOCKER_NETWORK ?? "";
+const postgresContainer = process.env.TEST_POSTGRES_CONTAINER ?? "";
+const redisContainer = process.env.TEST_REDIS_CONTAINER ?? "";
+const postgresVolume = process.env.TEST_POSTGRES_VOLUME ?? "";
+const redisVolume = process.env.TEST_REDIS_VOLUME ?? "";
 
 interface BackendProcess {
   child: ChildProcess;
@@ -33,16 +33,25 @@ interface BackendProcess {
 }
 
 const assertDisposableEndpoints = () => {
-  const database = new URL(process.env.DATABASE_URL ?? "");
-  const redisUrl = new URL(process.env.REDIS_URL ?? "");
+  const database = new URL(process.env.TEST_DATABASE_URL ?? "");
+  const redisUrl = new URL(process.env.TEST_REDIS_URL ?? "");
   if (
+    !validationNetwork ||
+    !postgresContainer ||
+    !redisContainer ||
+    !postgresVolume ||
+    !redisVolume ||
     database.hostname !== "127.0.0.1" ||
-    database.port !== "25496" ||
-    database.pathname !== "/pronto_a101" ||
+    database.port !== process.env.TEST_POSTGRES_PORT ||
+    database.username !== "chore_test" ||
+    database.pathname !== "/chore_test" ||
     redisUrl.hostname !== "127.0.0.1" ||
-    redisUrl.port !== "26396"
+    redisUrl.port !== process.env.TEST_REDIS_PORT ||
+    redisUrl.pathname !== "/0"
   ) {
-    throw new Error("Multi-process test requires the isolated A101 endpoints");
+    throw new Error(
+      "Multi-process test requires the isolated Chore test services",
+    );
   }
 };
 
@@ -513,12 +522,13 @@ describe.skipIf(!enabled)("Socket.IO multi-instance delivery", () => {
       headers: authorization,
     });
     expect(recoveredDatabaseRequest.response.status).toBe(200);
+    const database = new URL(process.env.TEST_DATABASE_URL!);
     const leakedDatabaseWork = dockerExecPostgres(
       "psql",
       "-U",
-      "a101_test",
+      decodeURIComponent(database.username),
       "-d",
-      "pronto_a101",
+      decodeURIComponent(database.pathname.slice(1)),
       "-Atc",
       "select count(*) from pg_stat_activity where application_name = 'pronto-backend' and state in ('active', 'idle in transaction')",
     );

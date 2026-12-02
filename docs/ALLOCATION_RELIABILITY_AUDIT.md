@@ -1,4 +1,4 @@
-# Pronto+ Allocation Reliability Audit
+# Chore Allocation Reliability Audit
 
 **Audit date:** 2026-11-01  
 **Scope:** Source implementation, existing allocation and booking tests, Redis/PostgreSQL coordination, recovery, presence, and Socket.IO handling. No allocation code was modified.

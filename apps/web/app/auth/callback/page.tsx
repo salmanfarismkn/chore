@@ -52,7 +52,7 @@ export default function AuthCallbackPage() {
   return (
     <main className={styles.page}>
       <section className={styles.card} aria-labelledby="callback-title">
-        <p className={styles.eyebrow}>Pronto+</p>
+        <p className={styles.eyebrow}>Chore</p>
         <h1 id="callback-title">
           {failed ? "Sign-in could not be completed" : "Signing you in"}
         </h1>

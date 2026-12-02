@@ -5,12 +5,16 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
+    "check-types": "tsc --noEmit",
+    "check-types:test": "tsc --noEmit --project tsconfig.test.json",
     "start": "node dist/server.js",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "test": "vitest",
+    "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:test": "drizzle-kit migrate --config drizzle.test.config.ts",
+    "db:check:test": "drizzle-kit check --config drizzle.test.config.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio"
   },

@@ -6,7 +6,7 @@ export default fp(async (app) => {
   await app.register(swagger, {
     openapi: {
       info: {
-        title: "Pronto+ API",
+        title: "Chore API",
         description: "Worker allocation and chore booking platform API",
         version: "1.0.0",
       },

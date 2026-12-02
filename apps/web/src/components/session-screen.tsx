@@ -84,7 +84,7 @@ export function SessionScreen() {
   return (
     <main className={styles.page}>
       <section className={styles.card} aria-labelledby="app-title">
-        <p className={styles.eyebrow}>Pronto+</p>
+        <p className={styles.eyebrow}>Chore</p>
         <h1 id="app-title">Your account</h1>
 
         {sessionState === "checking" && (

@@ -1,4 +1,4 @@
-# Pronto+ Final Release Readiness
+# Chore Final Release Readiness
 
 **Review date:** 2026-11-06
 **Scope:** Current worktree, allocation reliability Phases 2.2-2.6,
@@ -359,7 +359,7 @@ A.5 adds public transaction-start and callback/exchange endpoints for distinct
 web and React Native Auth0 applications. The selected architecture is client
 callback followed by backend exchange: each client receives an allowlisted
 callback, forwards only `code` and `state` to the backend, and never receives
-provider or Pronto+ session tokens.
+provider or Chore session tokens.
 
 - The backend creates independent cryptographically random state, nonce, and
   PKCE verifier values; only the S256 challenge is sent to Auth0. Transactions
@@ -956,10 +956,10 @@ trusted TLS ingress. Exact application setting requirements and the callback,
 logout, and web-origin distinctions are in
 [PRODUCTION_AUTH_ARCHITECTURE.md](PRODUCTION_AUTH_ARCHITECTURE.md).
 
-No values were invented. The current web app has no login/callback UI, and the
-repository has no React Native project; therefore, exact production callback
-URIs and app logout landing routes have not been established. Current backend
-logout is local Pronto+ session revocation, not Auth0 SSO logout, so Auth0
+No values were invented. At the A.11.1 inspection, the web app had no
+login/callback UI; A.11.2 subsequently added it. The repository has no React
+Native project, and the exact deployed web callback remains tenant-specific.
+Current backend logout is local Chore session revocation, not Auth0 SSO logout, so Auth0
 Allowed Logout URLs are unused. The current backend flow also does not use
 Auth0 Allowed Web Origins or silent authentication; browser origins are
 restricted by backend `CORS_ORIGIN`.
@@ -1051,3 +1051,62 @@ parameters from browser history immediately and does not log or send them to
 analytics, but the hosting layer receives the original URL first. Production
 readiness remains **NO-GO** pending real tenant/session verification and the
 other outstanding release blockers.
+
+## Milestone A.11.3 — Real Auth0 web verification preflight
+
+**Status: BLOCKED / NOT VERIFIED.** The required Auth0 settings are absent, so
+no real authorization request, callback, token exchange, database session
+creation, browser-cookie inspection, logout, or negative Auth0 test was
+attempted. No test identity or credentials were supplied, and no identity
+mapping, role, or account state was changed.
+
+| Required item | Result | Preflight evidence |
+| ------------- | ------ | ------------------ |
+| Backend Auth0 configuration | NOT VERIFIED | `backend/.env` is missing `AUTH0_ISSUER`, `AUTH0_CLIENT_IDS`, `AUTH0_WEB_CLIENT_ID`, `AUTH0_NATIVE_CLIENT_ID`, `AUTH0_WEB_REDIRECT_URIS`, and `AUTH0_NATIVE_REDIRECT_URIS`. |
+| Web client configuration | NOT VERIFIED | `apps/web/.env.local` is absent; `NEXT_PUBLIC_BACKEND_ORIGIN`, `NEXT_PUBLIC_AUTH_CALLBACK_URL`, and `NEXT_PUBLIC_AUTH0_ISSUER` are unset in the process environment. |
+| HTTPS trust/CORS configuration | NOT VERIFIED | `TRUST_PROXY` is missing. `CORS_ORIGIN` exists, but its value was not displayed and cannot be confirmed against the real web origin. |
+| Exact callback URL and Auth0 SPA registration | NOT VERIFIED | The code route is `/auth/callback`; no full HTTPS origin or Auth0 registration was supplied. No URL was guessed. |
+| Existing mapped active identity / unlinked identity | NOT VERIFIED | No dedicated non-production Auth0 subject or approved local test-user ID was supplied; no test database was reachable, so identity records were not queried. |
+| Isolated PostgreSQL/Redis | NOT VERIFIED for the real Auth0 preflight; PASS for A.11.3-R | At preflight the existing `pronto-a101-validation-postgres` and `pronto-a101-validation-redis` containers were stopped, and a fallback localhost connection was refused. A.11.3-R has since provisioned separate Chore services and verified connectivity/migrations; see below. |
+| Backend authentication regressions | PASS on A.11.3-R rerun | The earlier preflight command failed on the missing PostgreSQL service. With the new isolated environment, the targeted suite passed 81/81 and the full backend suite passed 224 tests with 6 skipped; details below. |
+| Real login, cookie attributes, session persistence, logout revocation, negative callbacks | NOT VERIFIED | Not run because the mandatory tenant, client, callback, identity, and web environment configuration is missing. |
+
+The backend requires all six Auth0 values above because its configuration
+builds separate web/native clients and exact redirect allowlists. For web
+verification, the Auth0 application must be a public SPA using Authorization
+Code + PKCE S256, with its exact callback URL registered; no client secret is
+used. The implementation uses local Chore logout, so Auth0 Allowed Logout URLs
+are not required. `CORS_ORIGIN` must contain the exact browser origin.
+
+The frontend checks run for this documentation/branding change were:
+`pnpm --filter web test` (19 passed), `pnpm --filter web lint` (passed),
+`pnpm build` (workspace build passed), `pnpm check-types` (passed), and
+`git diff --check` (passed, with line-ending warnings only). The A.11.2 frontend
+tests are mocked unit tests, not evidence for any A.11.3 real-browser or
+provider acceptance criterion. Supply the actual non-production
+tenant values through the approved local secret mechanism, an exact deployed
+HTTPS callback/origin, and explicitly prepared active-mapped and unlinked test
+identities before resuming. Do not use production accounts or infer identity
+ownership from email or phone.
+
+## Milestone A.11.3-R — Restored isolated backend integration environment
+
+**Status: PASS for isolated backend verification; real Auth0/browser verification remains BLOCKED / NOT VERIFIED.** The previous `localhost:5432` refusal was traced to test defaults in `vitest.config.ts` and asynchronous setup that used `drizzle-kit push`. The Vitest and test-migration configurations now require the ignored `backend/.env.test`, reject production mode, derive database/Redis URLs only for the dedicated local test services, and verify exact Docker project, network, volume, loopback-port, database, Redis, and migration identities. Missing test configuration is confirmed to fail before any service connection. The Vitest setup now checks the forward-only migration history and fails with a migration instruction instead of pushing schema.
+
+| Check | Result | Evidence |
+| ----- | ------ | -------- |
+| Isolated Docker services | PASS | Compose project `chore-a113r-validation-20261201-b0765e73`, unique project network and explicit named volumes; both containers healthy and bound only to `127.0.0.1`. Full IDs, endpoints, mounts, and previous failed setup attempt are in the ignored local [test environment manifest](../backend/.test-environment.manifest.json). |
+| PostgreSQL and Redis connectivity | PASS | PostgreSQL authenticated as `chore_test` to database `chore_test`; Redis authenticated `PING` returned `PONG`. |
+| Migration chain/schema | PASS | `pnpm --filter backend db:migrate:test` applied all 16 forward migrations. Verified 16 migration-history entries, 10 expected public tables, and the `auth_identities` unique/primary-key indexes. `pnpm --filter backend db:check:test` reported the migration history consistent. |
+| Missing test configuration safety | PASS | Test helper rejects missing `backend/.env.test`; verified it fails clearly without default URL fallback. |
+| Backend authentication regressions | PASS | `pnpm --filter backend exec vitest run src/modules/auth/auth.routes.test.ts src/modules/auth/auth0-authorization-code-flow.test.ts src/modules/auth/auth0-id-token-verifier.test.ts src/modules/auth-identities/identity-mapping.test.ts src/modules/sessions/session.service.test.ts src/modules/users/users.authorization.test.ts src/plugins/session-auth.test.ts` — 81 passed. |
+| Full backend suite | PASS WITH SKIPS | `pnpm --filter backend test` — 224 passed, 6 skipped (230 total); isolated Redis rate-limit integration was enabled. |
+| A.10.1 multi-replica/dependency recovery | PASS | PowerShell: `$env:A101_MULTI_PROCESS_TEST = '1'; pnpm --filter backend exec vitest run src/realtime/socket.multi-instance.integration.test.ts` — 2 passed; cross-replica behavior and PostgreSQL/Redis partition recovery ran against the new project. |
+| Backend test types, workspace build/types | PASS | `pnpm --filter backend check-types:test`, `pnpm build`, and `pnpm check-types` passed. |
+| Drizzle and Compose checks | PASS | `pnpm --filter backend db:check:test` passed; the setup script's `docker compose ... config --quiet` succeeded. |
+| Diff whitespace validation | PASS | `git diff --check` succeeded; Git emitted only line-ending conversion warnings. |
+| Shared services/volumes | PASS | No development/production endpoint or pre-existing volume was used or modified. The first, internal-network-only attempt received no test connections; its containers were stopped after verification, its named volumes were retained, and its resources are recorded in the previous-attempt manifest. |
+
+This restores the backend integration environment only. The A.11.3 real Auth0
+tenant, browser, test identities, session-cookie, and logout acceptance checks
+remain **NOT VERIFIED** pending the configuration and identities listed above.
