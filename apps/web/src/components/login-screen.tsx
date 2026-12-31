@@ -33,11 +33,11 @@ export function LoginScreen({ onNavigate }: LoginScreenProps) {
   return (
     <main className={styles.page}>
       <section className={styles.card} aria-labelledby="login-title">
-        <p className={styles.eyebrow}>Pronto+</p>
+        <p className={styles.eyebrow}>Chore</p>
         <h1 id="login-title">Sign in to your account</h1>
         <p>
-          Continue securely with your Pronto+ account. Your sign-in is verified
-          by Pronto+ before a local session is created.
+          Continue securely with your Chore account. Your sign-in is verified
+          by Chore before a local session is created.
         </p>
         <button
           className={styles.primaryButton}

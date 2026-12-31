@@ -1,4 +1,4 @@
-# Pronto+ Backend Release Audit
+# Chore Backend Release Audit
 
 > Historical assessment: the process-local rate-limit findings below describe
 > the pre-A.9 implementation. Milestone A.9 replaces that store with

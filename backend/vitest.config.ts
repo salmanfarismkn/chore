@@ -1,20 +1,18 @@
 // vitest.config.ts
 import { defineConfig } from "vitest/config";
-import dotenv from "dotenv";
+import {
+  loadIsolatedTestEnvironment,
+  verifyIsolatedTestInfrastructure,
+} from "./test-environment";
 
-process.env.NODE_ENV = "test";
-
-dotenv.config({ path: ".env.test" });
-
-process.env.DATABASE_URL ??= "postgres://postgres:postgres@localhost:5432/pronto";
-process.env.REDIS_URL ??= "redis://localhost:6379";
-process.env.CORS_ORIGIN ??= "http://localhost:5173";
+const testResources = loadIsolatedTestEnvironment();
+verifyIsolatedTestInfrastructure(testResources);
 
 export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    setupFiles: ["./vitest.setup.ts"],
+    globalSetup: ["./vitest.setup.ts"],
     include: ["src/**/*.test.ts"],
     exclude: ["**/dist/**", "**/node_modules/**"],
   },

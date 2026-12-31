@@ -1,4 +1,4 @@
-# Pronto+ Production Authentication Architecture
+# Chore Production Authentication Architecture
 
 **Assessment date:** 2026-11-06  
 **Status:** Auth0 is the approved identity provider for React Native mobile and
@@ -10,7 +10,7 @@ application sessions. Phone verification and onboarding remain unimplemented.
 
 Auth0 is the approved identity provider for React Native mobile and web
 clients. The provider authenticates people; PostgreSQL remains authoritative
-for Pronto+ identity mapping, roles, account state, worker state, session
+for Chore identity mapping, roles, account state, worker state, session
 validity, and authorization. A.5 uses client callbacks followed by a backend
 code exchange; A.6 creates a local server-managed session after the mapped user
 has been confirmed active.
@@ -19,7 +19,7 @@ Auth0 tenant-region suitability, India SMS delivery and cost, and forecast
 authentication budget remain deployment/procurement checks. This assessment
 does not establish that Auth0 has an India tenant region.
 
-**AWS Cognito is the strongest alternative if Pronto+ is deployed on AWS in
+**AWS Cognito is the strongest alternative if Chore is deployed on AWS in
 India.** AWS currently documents Cognito in Mumbai (`ap-south-1`) and Hyderabad
 (`ap-south-2`). However, Cognito documents that required MFA is incompatible
 with passwordless email/SMS OTP first factors in the same user pool. Meeting
@@ -130,7 +130,7 @@ require resolution before their corresponding login/session implementations.
 3. Every protected HTTP request checks session revocation/expiry and current
    active state and role in PostgreSQL. Worker access additionally checks the
    current profile and suspension state.
-4. No JWT role claim or Auth0 role claim is used for Pronto+ authorization.
+4. No JWT role claim or Auth0 role claim is used for Chore authorization.
 5. A.5 alone returned identity verification only; A.6 adds a distinct local
    session credential through web-cookie or native-bearer transport.
 
@@ -206,7 +206,7 @@ users and must not be treated as MAUs for direct comparison.
 
 **Auth0 — selected provider.** It supplies hosted OIDC-oriented flows,
 email/SMS passwordless, JWKS-verifiable tokens, and MFA controls without
-requiring Pronto+ to own OTP delivery or password recovery. Concerns are
+requiring Chore to own OTP delivery or password recovery. Concerns are
 potentially material MAU-tier cost, external SMS delivery costs, and the
 unconfirmed tenant-region fit for the actual deployment/data-residency policy.
 
@@ -332,7 +332,7 @@ assert that a tenant has been configured:
 | Grant | Authorization Code with PKCE; the authorization request sends `code_challenge_method=S256` | Authorization Code with PKCE; the authorization request sends `code_challenge_method=S256` |
 | Allowed Callback URLs | Exact deployed callback URI(s) passed in `AUTH0_WEB_REDIRECT_URIS`; HTTPS only | Exact app callback URI(s) passed in `AUTH0_NATIVE_REDIRECT_URIS`; use verified HTTPS app/universal links where the app supports them |
 | Client secret | Not used; do not add one to backend or browser configuration | Not used; must not be embedded in the native application |
-| Allowed Logout URLs | Not used: local logout revokes the Pronto+ session and does not redirect to Auth0 | Not used: native logout revokes the Pronto+ session and does not redirect to Auth0 |
+| Allowed Logout URLs | Not used: local logout revokes the Chore session and does not redirect to Auth0 | Not used: native logout revokes the Chore session and does not redirect to Auth0 |
 | Allowed Web Origins | Not required by this backend flow (no Auth0 SPA SDK, silent-auth, or `checkSession` call) | Not applicable |
 
 Do not add wildcard callbacks or populate callback values with guessed
@@ -388,7 +388,7 @@ flow: the registered callback and backend origin must be HTTPS.
 The web callback's successful response contains the local session cookie,
 CSRF token, and expiry; it does not contain Auth0 tokens. The cookie is
 `Secure`, `HttpOnly`, `SameSite=None`, scoped to `/v1`, and expires with the
-local session. The native response contains a Pronto+ session token (not an
+local session. The native response contains a Chore session token (not an
 Auth0 token) and expiry. `POST /v1/auth/logout` revokes the local session; web
 logout requires the exact trusted `Origin` and CSRF token and clears the
 session cookie. Neither client currently redirects to Auth0 for provider SSO
@@ -473,7 +473,7 @@ security-test results and exact limitations are recorded in
   30 seconds; provider failures fail closed.
 - The result contains only verified identity and optional contact claims.
   Roles, permissions, raw tokens, and unrelated provider claims are omitted.
-  Contact claims are not identity keys or evidence of Pronto+ phone
+  Contact claims are not identity keys or evidence of Chore phone
   verification.
 
 #### Authorization and session boundary (A.6)
@@ -1291,3 +1291,83 @@ can change; revalidate at procurement.
 - [Backend `verifyToken`](https://clerk.com/docs/reference/backend/verify-token)
 - [Clerk user metadata](https://clerk.com/docs/guides/users/extending)
 - [Social connections and framework guides](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/overview)
+
+## A.11.3 real Auth0 verification preflight (2026-12-01)
+
+Real Auth0 verification is **BLOCKED / NOT VERIFIED**. No tenant login or
+application-session database operation was attempted because the required
+tenant configuration was missing. `backend/.env` does not configure
+`AUTH0_ISSUER`, `AUTH0_CLIENT_IDS`, `AUTH0_WEB_CLIENT_ID`,
+`AUTH0_NATIVE_CLIENT_ID`, `AUTH0_WEB_REDIRECT_URIS`, or
+`AUTH0_NATIVE_REDIRECT_URIS`. `apps/web/.env.local` is absent and the frontend
+variables `NEXT_PUBLIC_BACKEND_ORIGIN`, `NEXT_PUBLIC_AUTH_CALLBACK_URL`, and
+`NEXT_PUBLIC_AUTH0_ISSUER` are not set in the process environment. `TRUST_PROXY`
+is absent; `CORS_ORIGIN` is present but its value was intentionally not
+displayed and its match with the deployed web origin is unverified.
+
+The implemented callback route is `/auth/callback`, but its exact full HTTPS
+URI cannot be determined without the deployment's web origin. Do not infer or
+register one. The Auth0 SPA registration, issuer, client ID, and test subjects
+were not supplied. No dedicated existing active identity or separate unlinked
+test identity was identified; no local roles, account states, or mappings were
+changed.
+
+Docker is available. The previously provisioned isolated A.10.1 containers
+`pronto-a101-validation-postgres` and `pronto-a101-validation-redis` are
+stopped. They and their volumes were left untouched. No database connection
+succeeded and no database or Redis state was changed. A backend Vitest attempt
+used the repository test setup's fallback `localhost:5432` PostgreSQL endpoint;
+connections were refused. The command
+`pnpm --filter backend exec vitest run src/modules/auth/auth.routes.test.ts src/modules/auth/auth0-authorization-code-flow.test.ts`
+reported 29 passing tests but exited unsuccessfully with two setup errors from
+that refused connection. A broader auth test attempt reported 66 passed, 15
+failed, and 7 setup errors; the failed DB-dependent cases could not reach
+PostgreSQL. The broader command was
+`pnpm --filter backend exec vitest run src/modules/auth/auth.routes.test.ts src/modules/auth/auth0-authorization-code-flow.test.ts src/modules/auth/auth0-id-token-verifier.test.ts src/modules/auth-identities/identity-mapping.test.ts src/modules/sessions/session.service.test.ts src/modules/users/users.authorization.test.ts src/plugins/session-auth.test.ts`.
+These are not real Auth0 or isolated-database results. The A.11.2 frontend
+tests remain mocked unit-test evidence only. The real login, identity
+resolution, browser-cookie properties, session persistence/revocation, and
+negative provider/callback checks are all **NOT VERIFIED** pending the missing
+configuration and prepared test identities.
+
+For resume, supply all six backend Auth0 variables, the three frontend
+variables, a real HTTPS callback ending in `/auth/callback`, the corresponding
+Auth0 SPA callback registration, and the exact browser origin in `CORS_ORIGIN`.
+The backend requires Authorization Code + PKCE S256 and uses no browser client
+secret. Auth0 Allowed Logout URLs remain unnecessary because logout revokes
+the local Chore session; the backend's trusted-origin and CSRF checks apply.
+
+## A.11.3-R isolated backend integration environment (2026-12-01)
+
+The backend integration test environment is now reproducible and isolated.
+`backend/scripts/start-isolated-test-services.ps1` creates a unique Chore
+Compose project, fresh explicitly named PostgreSQL/Redis volumes, generated
+test-only credentials in ignored `backend/.env.test`, and localhost-only
+published ports on a project-scoped network. The ignored local
+`backend/.test-environment.manifest.json` records container IDs, network,
+volumes, endpoints, and commands without credentials.
+
+Vitest no longer falls back to `localhost:5432` or `localhost:6379`, nor runs
+`drizzle-kit push`. Test startup requires the isolated test configuration and
+verifies Docker resource labels, project network, named mounts, loopback port
+bindings, database name/user, expected schema, and all 16 migration-history
+entries. The dedicated `drizzle.test.config.ts` performs the same infrastructure
+identity check before test migrations or Drizzle checks. The integration
+network is separate from other Compose projects; test processes connect only
+to the configured loopback ports.
+
+Verification on 2026-12-01: `pnpm --filter backend db:migrate:test` applied all
+16 forward-only migrations; authenticated PostgreSQL and Redis probes
+succeeded; `pnpm --filter backend db:check:test` passed. Targeted backend auth
+tests passed 81/81. `pnpm --filter backend test` passed 224 tests with 6
+skipped, including the enabled Redis rate-limit integration. The A.10.1
+multi-instance/partition suite passed 2/2. `pnpm --filter backend
+check-types:test`, `pnpm build`, and `pnpm check-types` passed. The previous
+localhost refusal was an infrastructure/configuration failure and did not
+represent application test failures; no shared service or pre-existing volume
+was accessed.
+
+This does not change A.11.3's real Auth0 status: tenant login, browser-cookie
+inspection, local session creation/revocation, and provider-negative tests
+remain **NOT VERIFIED** until the non-production tenant and dedicated test
+identities are supplied.

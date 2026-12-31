@@ -11,3 +11,4 @@ export * from "./authIdentities";
 export * from "./appSessions";
 export * from "./adminBootstrap";
 export * from "./workerApprovalAudit";
+export * from "./identityLinkAudit";

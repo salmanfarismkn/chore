@@ -12,8 +12,8 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Pronto+",
-  description: "Sign in to your Pronto+ account.",
+  title: "Chore",
+  description: "Sign in to your Chore account.",
 };
 
 export default function RootLayout({
