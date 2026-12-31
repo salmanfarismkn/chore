@@ -79,8 +79,8 @@ export const createIdentityProvisioningAuthorization = (
 
 export class IdentityProvisioningService {
   constructor(
-    private readonly repository = new IdentityProvisioningRepository(),
     private readonly approvedIssuer: string,
+    private readonly repository = new IdentityProvisioningRepository(),
   ) {}
 
   async provisionFirstIdentity(
@@ -100,6 +100,7 @@ export class IdentityProvisioningService {
       authorization[authorizationBrand] !== true ||
       !operatorSidPattern.test(authorization.operatorSid) ||
       !grantPattern.test(authorization.grantId) ||
+      typeof authorization.requestDigest !== "string" ||
       authorization.requestDigest.length !== expectedDigest.length ||
       !timingSafeEqual(
         Buffer.from(authorization.requestDigest),

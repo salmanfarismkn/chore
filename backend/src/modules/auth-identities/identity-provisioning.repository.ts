@@ -2,7 +2,6 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "../../db";
 import { authIdentities, identityLinkAuditEvents, users } from "../../db/schema";
-import { IdentityMappingConflictError } from "./identity.errors";
 import type { ExternalIdentity } from "./identity.repository";
 
 export type IdentityProvisioningRejectionCode =
